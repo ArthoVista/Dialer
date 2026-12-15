@@ -1,0 +1,1218 @@
+// ArthoVista Dialer — Stage 4 schema additions
+// Original stages: auth/RBAC/teams (Stage 2), CRM leads (Stage 3).
+// Campaigns (Stage 4) are configuration only: no telephony or dialing.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  AGENT
+}
+
+enum AgentStatus {
+  OFFLINE
+  AVAILABLE
+  ON_CALL
+  WRAP_UP
+  BREAK
+  PAUSED
+}
+
+enum AuditAction {
+  LOGIN
+  LOGIN_FAILED
+  LOGOUT
+  USER_CREATED
+  USER_UPDATED
+  USER_ACTIVATED
+  USER_DEACTIVATED
+  USER_ROLE_CHANGED
+  USER_PASSWORD_RESET
+  PASSWORD_CHANGED
+  TEAM_CREATED
+  TEAM_UPDATED
+  TEAM_ACTIVATED
+  TEAM_DEACTIVATED
+  TEAM_MANAGER_CHANGED
+  TEAM_MEMBER_ADDED
+  TEAM_MEMBER_REMOVED
+  PRESENCE_CHANGED
+  LEAD_CREATED
+  LEAD_UPDATED
+  LEAD_ARCHIVED
+  LEAD_ASSIGNED
+  LEAD_REASSIGNED
+  LEAD_STATUS_CHANGED
+  LEAD_PRIORITY_CHANGED
+  LEAD_IMPORTED
+  LEAD_DUPLICATE_OVERRIDE
+  LEAD_SOURCE_CREATED
+  LEAD_SOURCE_UPDATED
+  LEAD_TAG_CREATED
+  LEAD_TAG_UPDATED
+  LEAD_NOTE_ADDED
+  CAMPAIGN_CREATED
+  CAMPAIGN_UPDATED
+  CAMPAIGN_SCHEDULED
+  CAMPAIGN_ACTIVATED
+  CAMPAIGN_PAUSED
+  CAMPAIGN_COMPLETED
+  CAMPAIGN_ARCHIVED
+  CAMPAIGN_LEAD_ADDED
+  CAMPAIGN_LEAD_REMOVED
+  CAMPAIGN_LEAD_STATUS_CHANGED
+  CAMPAIGN_AGENT_ASSIGNED
+  CAMPAIGN_AGENT_REMOVED
+  CAMPAIGN_TEAM_ASSIGNED
+  CAMPAIGN_TEAM_REMOVED
+  CAMPAIGN_RULES_UPDATED
+  CAMPAIGN_SCHEDULE_UPDATED
+  CAMPAIGN_SCRIPT_CREATED
+  CAMPAIGN_SCRIPT_ACTIVATED
+  TELEPHONY_HEALTH_CHECKED
+  TELEPHONY_SETTINGS_UPDATED
+  TELEPHONY_CONNECTION_TESTED
+  RECORDING_SETTINGS_UPDATED
+  RECORDING_ACTIVATION_CHANGED
+  CALLING_ACTIVATION_CHANGED
+  TELEPHONY_TEST_CALL_REQUESTED
+  TELEPHONY_TEST_CALL_FAILED
+  CALL_INITIATED
+  CALL_INITIATION_FAILED
+  CALL_DISPOSITION_SUBMITTED
+  PROGRESSIVE_CONFIG_UPDATED
+  PROGRESSIVE_SESSION_JOINED
+  PROGRESSIVE_SESSION_LEFT
+  PROGRESSIVE_SESSION_PAUSED
+  PROGRESSIVE_SESSION_RESUMED
+  PROGRESSIVE_LEAD_RESERVED
+  PROGRESSIVE_LEAD_RELEASED
+  PROGRESSIVE_CALL_INITIATED
+  PROGRESSIVE_CALL_FAILED
+  PROGRESSIVE_EXECUTION_PAUSED
+  PROGRESSIVE_EXECUTION_RESUMED
+  PROGRESSIVE_EXECUTION_STOPPED
+  FOLLOWUP_CREATED
+  FOLLOWUP_RESCHEDULED
+  FOLLOWUP_COMPLETED
+  FOLLOWUP_CANCELLED
+  FOLLOWUP_NOTE_ADDED
+  REPORT_EXPORTED
+  RECORDING_STORED
+  RECORDING_PLAYED
+  RECORDING_DOWNLOADED
+  RECORDING_DELETED
+  RECORDING_PROCESSING_FAILED
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  INTERESTED
+  NOT_INTERESTED
+  CALLBACK
+  FOLLOW_UP
+  CONVERTED
+  LOST
+  DND
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum LeadActivityType {
+  CREATED
+  UPDATED
+  STATUS_CHANGED
+  PRIORITY_CHANGED
+  ASSIGNED
+  REASSIGNED
+  TAG_ADDED
+  TAG_REMOVED
+  NOTE_ADDED
+  FOLLOW_UP_UPDATED
+  ARCHIVED
+  RESTORED
+  IMPORTED
+  CALL_PLACED
+  CALL_DISPOSITION
+}
+
+enum LeadImportStatus {
+  UPLOADED
+  MAPPED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum LeadImportRowStatus {
+  PENDING
+  IMPORTED
+  SKIPPED
+  FAILED
+  DUPLICATE
+}
+
+enum DuplicateStrategy {
+  SKIP
+  ALLOW
+}
+
+enum DuplicateReason {
+  PHONE
+  EMAIL
+  PHONE_AND_EMAIL
+}
+
+enum DuplicateDecision {
+  WARNED
+  OVERRIDDEN
+  IMPORT_SKIPPED
+  IMPORT_OVERRIDDEN
+}
+
+enum CampaignType {
+  INBOUND
+  OUTBOUND
+  CALLBACK
+  FOLLOW_UP
+  CUSTOM
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum CampaignPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum CampaignLeadStatus {
+  QUEUED
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+  EXCLUDED
+}
+
+enum LeadPriorityMode {
+  FIFO
+  PRIORITY_FIRST
+  RECENT_FIRST
+}
+
+enum ProgressiveSessionStatus {
+  READY
+  PAUSED
+  WAITING
+  LEAD_RESERVED
+  CALL_INITIATING
+  CALL_ACTIVE
+  DISPOSITION_REQUIRED
+  STOPPED
+  ERROR
+}
+
+enum LeadReservationStatus {
+  ACTIVE
+  RELEASED
+  EXPIRED
+  CONSUMED
+}
+
+enum FollowUpType {
+  SCHEDULED_CALLBACK
+  SALES_FOLLOW_UP
+  INTERESTED_LEAD
+  DOCUMENT_COLLECTION
+  MEETING_FOLLOW_UP
+  OTHER
+}
+
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum FollowUpHistoryAction {
+  CREATED
+  RESCHEDULED
+  COMPLETED
+  CANCELLED
+  NOTE_ADDED
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String    @db.VarChar(120)
+  email        String    @unique @db.VarChar(254)
+  passwordHash String    @db.VarChar(255)
+  phone        String    @db.VarChar(32)
+  role         Role      @default(AGENT)
+  isActive     Boolean   @default(true)
+  avatarUrl    String?   @db.VarChar(500)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sessions               Session[]
+  presence               AgentPresence?
+  statusEvents           AgentStatusEvent[]
+  teamMembership         TeamMember?
+  managedTeams           Team[]               @relation("TeamManager")
+  auditLogs              AuditLog[]           @relation("AuditActor")
+  leadsAssigned          Lead[]               @relation("LeadAssignee")
+  leadsCreated           Lead[]               @relation("LeadCreator")
+  leadAssignmentsMade    LeadAssignment[]     @relation("LeadAssignmentActor")
+  leadAssignmentsFrom    LeadAssignment[]     @relation("LeadAssignmentFromUser")
+  leadAssignmentsTo      LeadAssignment[]     @relation("LeadAssignmentToUser")
+  leadStatusChanges      LeadStatusHistory[]  @relation("LeadStatusChangedBy")
+  leadNotes              LeadNote[]
+  leadActivities         LeadActivity[]
+  leadTagAssignments     LeadTagAssignment[]
+  leadImports            LeadImport[]         @relation("LeadImportUploader")
+  leadImportsTargeted    LeadImport[]         @relation("LeadImportTargetAgent")
+  leadDuplicateDecisions LeadDuplicateMatch[] @relation("LeadDuplicateActor")
+  campaignsCreated       Campaign[]           @relation("CampaignCreator")
+  campaignAgentsAssigned CampaignAgent[]      @relation("CampaignAgentAssigner")
+  campaignAgentRows      CampaignAgent[]      @relation("CampaignAgentUser")
+  progressiveSessions    ProgressiveSession[] @relation("ProgressiveSessionAgent")
+  leadReservations       LeadReservation[]    @relation("LeadReservationAgent")
+  progressiveAttempts    ProgressiveAttempt[] @relation("ProgressiveAttemptAgent")
+  campaignTeamsAssigned  CampaignTeam[]       @relation("CampaignTeamAssigner")
+  campaignLeadsAdded     CampaignLead[]       @relation("CampaignLeadAdder")
+  callingScriptsCreated  CallingScript[]      @relation("CallingScriptCreator")
+  callingScriptsUpdated  CallingScript[]      @relation("CallingScriptUpdater")
+  telephonySessions      AgentTelephonySession[]
+  telephonyCalls         TelephonyCall[]      @relation("TelephonyCallAgent")
+  telephonyCallsInit     TelephonyCall[]      @relation("TelephonyCallInitiator")
+  callDispositions       TelephonyCall[]      @relation("TelephonyCallDisposition")
+  followUpsAssigned      FollowUp[]           @relation("FollowUpAgent")
+  followUpsCreated       FollowUp[]           @relation("FollowUpCreator")
+  followUpsCompleted     FollowUp[]           @relation("FollowUpCompleter")
+  followUpsCancelled     FollowUp[]           @relation("FollowUpCanceller")
+  followUpHistory        FollowUpHistory[]    @relation("FollowUpHistoryActor")
+
+  @@index([role, isActive])
+  @@index([name])
+}
+
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  tokenHash  String   @unique @db.VarChar(64)
+  userId     String   @db.Uuid
+  expiresAt  DateTime
+  ipAddress  String?  @db.VarChar(64)
+  userAgent  String?  @db.VarChar(400)
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Team {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique @db.VarChar(80)
+  description String?  @db.VarChar(500)
+  managerId   String?  @db.Uuid
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  manager             User?            @relation("TeamManager", fields: [managerId], references: [id], onDelete: SetNull)
+  members             TeamMember[]
+  leads               Lead[]           @relation("LeadTeam")
+  leadAssignmentsFrom LeadAssignment[] @relation("LeadAssignmentFromTeam")
+  leadAssignmentsTo   LeadAssignment[] @relation("LeadAssignmentToTeam")
+  leadImports         LeadImport[]     @relation("LeadImportTeam")
+  campaignTeams       CampaignTeam[]
+  followUps           FollowUp[]
+
+  @@index([managerId])
+}
+
+// A user has one primary team. The unique userId keeps the rule simple now and
+// can be relaxed to a composite unique later if multi-team membership is needed.
+model TeamMember {
+  id       String   @id @default(uuid()) @db.Uuid
+  teamId   String   @db.Uuid
+  userId   String   @unique @db.Uuid
+  joinedAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+}
+
+model AgentPresence {
+  id               String      @id @default(uuid()) @db.Uuid
+  userId           String      @unique @db.Uuid
+  status           AgentStatus @default(OFFLINE)
+  statusChangedAt  DateTime    @default(now())
+  lastHeartbeatAt  DateTime    @default(now())
+  currentSessionId String?     @db.Uuid
+  updatedAt        DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model AgentStatusEvent {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String       @db.Uuid
+  previousStatus AgentStatus?
+  newStatus      AgentStatus
+  reason         String?      @db.VarChar(200)
+  startedAt      DateTime     @default(now())
+  endedAt        DateTime?
+  createdAt      DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt])
+  @@index([newStatus])
+}
+
+model AuditLog {
+  id         String      @id @default(uuid()) @db.Uuid
+  actorId    String?     @db.Uuid
+  action     AuditAction
+  entityType String      @db.VarChar(40)
+  entityId   String?     @db.VarChar(64)
+  metadata   Json?
+  ipAddress  String?     @db.VarChar(64)
+  createdAt  DateTime    @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model LoginAttempt {
+  id        String   @id @default(uuid()) @db.Uuid
+  email     String   @db.VarChar(254)
+  ipAddress String   @db.VarChar(64)
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([ipAddress, createdAt])
+}
+
+// Singleton counter for human-readable lead numbers. Row-level update makes
+// allocation safe under concurrent creates.
+model LeadSequence {
+  id    Int @id
+  value Int @default(0)
+}
+
+model LeadSource {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique @db.VarChar(80)
+  code        String   @unique @db.VarChar(40)
+  description String?  @db.VarChar(300)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  leads   Lead[]
+  imports LeadImport[]
+
+  @@index([isActive])
+}
+
+model Lead {
+  id                       String       @id @default(uuid()) @db.Uuid
+  leadNumber               String       @unique @db.VarChar(20)
+  firstName                String       @db.VarChar(80)
+  lastName                 String?      @db.VarChar(80)
+  fullName                 String       @db.VarChar(160)
+  phone                    String       @db.VarChar(32)
+  normalizedPhone          String       @db.VarChar(20)
+  alternatePhone           String?      @db.VarChar(32)
+  alternatePhoneNormalized String?      @db.VarChar(20)
+  email                    String?      @db.VarChar(254)
+  companyName              String?      @db.VarChar(160)
+  businessName             String?      @db.VarChar(160)
+  city                     String?      @db.VarChar(80)
+  state                    String?      @db.VarChar(80)
+  pincode                  String?      @db.VarChar(12)
+  address                  String?      @db.VarChar(500)
+  sourceId                 String       @db.Uuid
+  status                   LeadStatus   @default(NEW)
+  priority                 LeadPriority @default(MEDIUM)
+  assignedToId             String?      @db.Uuid
+  assignedTeamId           String?      @db.Uuid
+  createdById              String       @db.Uuid
+  lastContactedAt          DateTime?
+  nextFollowUpAt           DateTime?
+  description              String?      @db.VarChar(2000)
+  customFields             Json?
+  createdAt                DateTime     @default(now())
+  updatedAt                DateTime     @updatedAt
+  deletedAt                DateTime?
+
+  source       LeadSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  assignedTo   User?      @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedTeam Team?      @relation("LeadTeam", fields: [assignedTeamId], references: [id], onDelete: SetNull)
+  createdBy    User       @relation("LeadCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  assignments      LeadAssignment[]
+  statusHistory    LeadStatusHistory[]
+  notes            LeadNote[]
+  activities       LeadActivity[]
+  tags             LeadTagAssignment[]
+  duplicateMatches LeadDuplicateMatch[] @relation("LeadDuplicatePrimary")
+  duplicateOf      LeadDuplicateMatch[] @relation("LeadDuplicateMatched")
+  importRows       LeadImportRow[]      @relation("LeadImportRowLead")
+  duplicateRows    LeadImportRow[]      @relation("LeadImportRowDuplicateLead")
+  campaignLeads    CampaignLead[]
+  telephonyCalls   TelephonyCall[]
+  leadReservations LeadReservation[]
+  followUps        FollowUp[]
+
+  @@index([normalizedPhone])
+  @@index([email])
+  @@index([status])
+  @@index([priority])
+  @@index([assignedToId])
+  @@index([assignedTeamId])
+  @@index([sourceId])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@index([nextFollowUpAt])
+  @@index([assignedTeamId, status])
+  @@index([assignedToId, status])
+  @@index([fullName])
+}
+
+model LeadAssignment {
+  id           String   @id @default(uuid()) @db.Uuid
+  leadId       String   @db.Uuid
+  fromUserId   String?  @db.Uuid
+  fromTeamId   String?  @db.Uuid
+  toUserId     String?  @db.Uuid
+  toTeamId     String?  @db.Uuid
+  assignedById String?  @db.Uuid
+  reason       String?  @db.VarChar(300)
+  createdAt    DateTime @default(now())
+
+  lead       Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fromUser   User? @relation("LeadAssignmentFromUser", fields: [fromUserId], references: [id], onDelete: SetNull)
+  toUser     User? @relation("LeadAssignmentToUser", fields: [toUserId], references: [id], onDelete: SetNull)
+  fromTeam   Team? @relation("LeadAssignmentFromTeam", fields: [fromTeamId], references: [id], onDelete: SetNull)
+  toTeam     Team? @relation("LeadAssignmentToTeam", fields: [toTeamId], references: [id], onDelete: SetNull)
+  assignedBy User? @relation("LeadAssignmentActor", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@index([toUserId])
+  @@index([toTeamId])
+}
+
+model LeadStatusHistory {
+  id          String      @id @default(uuid()) @db.Uuid
+  leadId      String      @db.Uuid
+  fromStatus  LeadStatus?
+  toStatus    LeadStatus
+  changedById String?     @db.Uuid
+  reason      String?     @db.VarChar(300)
+  createdAt   DateTime    @default(now())
+
+  lead      Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  changedBy User? @relation("LeadStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@index([toStatus])
+}
+
+model LeadNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  leadId    String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  lead   Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([leadId, createdAt])
+  @@index([authorId])
+}
+
+model LeadActivity {
+  id        String           @id @default(uuid()) @db.Uuid
+  leadId    String           @db.Uuid
+  actorId   String?          @db.Uuid
+  type      LeadActivityType
+  summary   String           @db.VarChar(240)
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  lead  Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model LeadTag {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique @db.VarChar(60)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignments LeadTagAssignment[]
+
+  @@index([isActive])
+}
+
+model LeadTagAssignment {
+  id           String   @id @default(uuid()) @db.Uuid
+  leadId       String   @db.Uuid
+  tagId        String   @db.Uuid
+  assignedById String?  @db.Uuid
+  createdAt    DateTime @default(now())
+
+  lead       Lead    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  tag        LeadTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  assignedBy User?   @relation(fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([leadId, tagId])
+  @@index([tagId])
+}
+
+model LeadImport {
+  id                String            @id @default(uuid()) @db.Uuid
+  fileName          String            @db.VarChar(255)
+  mimeType          String            @db.VarChar(120)
+  fileSize          Int
+  fileHash          String            @db.VarChar(64)
+  uploadedById      String            @db.Uuid
+  sourceId          String?           @db.Uuid
+  targetTeamId      String?           @db.Uuid
+  targetAgentId     String?           @db.Uuid
+  defaultStatus     LeadStatus        @default(NEW)
+  defaultPriority   LeadPriority      @default(MEDIUM)
+  duplicateStrategy DuplicateStrategy @default(SKIP)
+  status            LeadImportStatus  @default(UPLOADED)
+  headers           Json
+  mapping           Json?
+  totalRows         Int               @default(0)
+  importedRows      Int               @default(0)
+  skippedRows       Int               @default(0)
+  failedRows        Int               @default(0)
+  duplicateRows     Int               @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  completedAt       DateTime?
+
+  uploader         User                 @relation("LeadImportUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  source           LeadSource?          @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  targetTeam       Team?                @relation("LeadImportTeam", fields: [targetTeamId], references: [id], onDelete: SetNull)
+  targetAgent      User?                @relation("LeadImportTargetAgent", fields: [targetAgentId], references: [id], onDelete: SetNull)
+  rows             LeadImportRow[]
+  duplicateMatches LeadDuplicateMatch[]
+
+  @@index([uploadedById, createdAt])
+  @@index([status])
+  @@index([fileHash])
+}
+
+model LeadImportRow {
+  id                String              @id @default(uuid()) @db.Uuid
+  importId          String              @db.Uuid
+  rowNumber         Int
+  rawData           Json
+  normalizedData    Json?
+  status            LeadImportRowStatus @default(PENDING)
+  reason            String?             @db.VarChar(300)
+  leadId            String?             @db.Uuid
+  duplicateOfLeadId String?             @db.Uuid
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  import          LeadImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  lead            Lead?      @relation("LeadImportRowLead", fields: [leadId], references: [id], onDelete: SetNull)
+  duplicateOfLead Lead?      @relation("LeadImportRowDuplicateLead", fields: [duplicateOfLeadId], references: [id], onDelete: SetNull)
+
+  @@unique([importId, rowNumber])
+  @@index([importId, status])
+}
+
+model LeadDuplicateMatch {
+  id            String            @id @default(uuid()) @db.Uuid
+  leadId        String?           @db.Uuid
+  matchedLeadId String            @db.Uuid
+  reason        DuplicateReason
+  decision      DuplicateDecision
+  actorId       String?           @db.Uuid
+  importId      String?           @db.Uuid
+  createdAt     DateTime          @default(now())
+
+  lead        Lead?       @relation("LeadDuplicatePrimary", fields: [leadId], references: [id], onDelete: Cascade)
+  matchedLead Lead        @relation("LeadDuplicateMatched", fields: [matchedLeadId], references: [id], onDelete: Cascade)
+  actor       User?       @relation("LeadDuplicateActor", fields: [actorId], references: [id], onDelete: SetNull)
+  import      LeadImport? @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([matchedLeadId])
+  @@index([importId])
+  @@index([createdAt])
+}
+
+model Campaign {
+  id           String           @id @default(uuid()) @db.Uuid
+  name         String           @db.VarChar(160)
+  campaignCode String           @unique @db.VarChar(40)
+  description  String?          @db.VarChar(2000)
+  objective    String?          @db.VarChar(1000)
+  campaignType CampaignType     @default(OUTBOUND)
+  status       CampaignStatus   @default(DRAFT)
+  priority     CampaignPriority @default(MEDIUM)
+  startDate    DateTime?
+  endDate      DateTime?
+  timezone     String           @default("Asia/Kolkata") @db.VarChar(64)
+  createdById  String           @db.Uuid
+  archivedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  createdBy User            @relation("CampaignCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  agents    CampaignAgent[]
+  teams     CampaignTeam[]
+  leads     CampaignLead[]
+  rules     CampaignRule[]
+  schedules CampaignSchedule[]
+  scripts   CallingScript[]
+  telephonyCalls TelephonyCall[]
+  progressiveSessions ProgressiveSession[]
+  leadReservations LeadReservation[]
+  progressiveAttempts ProgressiveAttempt[]
+  followUps FollowUp[]
+
+  @@index([status])
+  @@index([campaignType])
+  @@index([priority])
+  @@index([startDate])
+  @@index([endDate])
+  @@index([createdById])
+  @@index([createdAt])
+  @@index([name])
+}
+
+model CampaignAgent {
+  id           String    @id @default(uuid()) @db.Uuid
+  campaignId   String    @db.Uuid
+  agentId      String    @db.Uuid
+  assignedById String?   @db.Uuid
+  assignedAt   DateTime  @default(now())
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  agent      User     @relation("CampaignAgentUser", fields: [agentId], references: [id], onDelete: Cascade)
+  assignedBy User?    @relation("CampaignAgentAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, isActive])
+  @@index([agentId, isActive])
+}
+
+model CampaignTeam {
+  id           String    @id @default(uuid()) @db.Uuid
+  campaignId   String    @db.Uuid
+  teamId       String    @db.Uuid
+  assignedById String?   @db.Uuid
+  assignedAt   DateTime  @default(now())
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  team       Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  assignedBy User?    @relation("CampaignTeamAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, isActive])
+  @@index([teamId, isActive])
+}
+
+model CampaignLead {
+  id            String             @id @default(uuid()) @db.Uuid
+  campaignId    String             @db.Uuid
+  leadId        String             @db.Uuid
+  addedById     String?            @db.Uuid
+  addedAt       DateTime           @default(now())
+  status        CampaignLeadStatus @default(QUEUED)
+  priority      LeadPriority       @default(MEDIUM)
+  lastAttemptAt DateTime?
+  attemptsCount Int                @default(0)
+  isActive      Boolean            @default(true)
+  removedAt     DateTime?
+  removedById   String?            @db.Uuid
+  completedAt   DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  reservations LeadReservation[]
+  progressiveAttempts ProgressiveAttempt[]
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  lead     Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  addedBy  User?    @relation("CampaignLeadAdder", fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, status])
+  @@index([campaignId, isActive])
+  @@index([leadId])
+  @@index([addedAt])
+}
+
+model CampaignRule {
+  id                    String           @id @default(uuid()) @db.Uuid
+  campaignId            String           @unique @db.Uuid
+  maxAttempts           Int              @default(3)
+  retryIntervalMinutes  Int              @default(60)
+  leadPriorityMode      LeadPriorityMode @default(FIFO)
+  allowCallbacks        Boolean          @default(true)
+  allowFollowUps        Boolean          @default(true)
+  respectDoNotCall      Boolean          @default(true)
+  timezone              String           @default("Asia/Kolkata") @db.VarChar(64)
+  dialingMode           String           @default("MANUAL") @db.VarChar(20)
+  selectionStrategy     String           @default("FIFO") @db.VarChar(20)
+  delayAfterCallSeconds Int              @default(0)
+  maxConsecutiveAttempts Int             @default(20)
+  dailyAttemptLimitPerLead Int?
+  allowAgentPause       Boolean          @default(true)
+  requireTelephonyReady Boolean          @default(true)
+  configuration         Json?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+}
+
+model CampaignSchedule {
+  id         String   @id @default(uuid()) @db.Uuid
+  campaignId String   @db.Uuid
+  dayOfWeek  Int
+  startTime  String   @db.VarChar(5)
+  endTime    String   @db.VarChar(5)
+  isEnabled  Boolean  @default(true)
+  timezone   String   @default("Asia/Kolkata") @db.VarChar(64)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, dayOfWeek])
+  @@index([campaignId, isEnabled])
+}
+
+model CallingScript {
+  id          String   @id @default(uuid()) @db.Uuid
+  campaignId  String   @db.Uuid
+  title       String   @db.VarChar(160)
+  content     String   @db.Text
+  version     Int
+  isActive    Boolean  @default(false)
+  createdById String   @db.Uuid
+  updatedById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  campaign  Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  createdBy User     @relation("CallingScriptCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy User?    @relation("CallingScriptUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, version])
+  @@index([campaignId, isActive])
+  @@index([campaignId, version])
+}
+
+// ─── Stage 5: Telephony integration POC (Exotel) ─────────────────────────────
+
+enum TelephonyProviderName {
+  EXOTEL
+}
+
+enum TelephonyConnectionStatus {
+  NOT_CONFIGURED
+  DISCONNECTED
+  CONNECTING
+  CONNECTED
+  ERROR
+}
+
+enum TelephonySettingGroup {
+  EXOTEL
+  CALLING
+  RECORDING
+  STORAGE
+}
+
+enum TelephonyCallDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum TelephonyCallStatus {
+  INITIATED
+  QUEUED
+  RINGING
+  IN_PROGRESS
+  ANSWERED
+  COMPLETED
+  FAILED
+  BUSY
+  NO_ANSWER
+  CANCELED
+  UNKNOWN
+}
+
+enum TelephonyWebhookStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+  DUPLICATE
+}
+
+enum CallDisposition {
+  INTERESTED
+  NOT_INTERESTED
+  CALLBACK_REQUESTED
+  NO_ANSWER
+  BUSY
+  WRONG_NUMBER
+  NOT_REACHABLE
+  CONVERTED
+  OTHER
+}
+
+enum CallRecordingStatus {
+  NOT_AVAILABLE
+  PENDING
+  PROCESSING
+  AVAILABLE
+  FAILED
+  DELETED
+  // Legacy value kept so existing rows and enums stay valid. Nothing writes it.
+  EXPIRED
+}
+
+// Editable telephony configuration. Non-secret values live in `value`;
+// secret values live only in `encryptedValue` (AES-256-GCM, server-side key).
+// Environment variables take precedence when set; see lib/settings/registry.ts.
+model TelephonySetting {
+  id             String               @id @default(uuid()) @db.Uuid
+  group          TelephonySettingGroup
+  key            String               @db.VarChar(60)
+  value          String?              @db.Text
+  encryptedValue String?              @db.Text
+  isSecret       Boolean              @default(false)
+  updatedById    String?              @db.Uuid
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@unique([group, key])
+  @@index([group])
+}
+
+model TelephonyProvider {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  name                TelephonyProviderName     @unique
+  isEnabled           Boolean                   @default(false)
+  connectionStatus    TelephonyConnectionStatus @default(NOT_CONFIGURED)
+  lastHealthCheckAt   DateTime?
+  lastHealthCheckOk   Boolean?
+  lastHealthCheckNote String?                   @db.VarChar(300)
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+
+  sessions AgentTelephonySession[]
+  calls    TelephonyCall[]
+  events   TelephonyWebhookEvent[]
+
+  @@index([connectionStatus])
+}
+
+model AgentTelephonySession {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  userId                String                    @db.Uuid
+  providerId            String                    @db.Uuid
+  providerAgentRef      String?                   @db.VarChar(128)
+  connectionStatus      TelephonyConnectionStatus @default(DISCONNECTED)
+  connectedAt           DateTime?
+  disconnectedAt        DateTime?
+  lastHeartbeatAt       DateTime?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider TelephonyProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, providerId])
+  @@index([providerId, connectionStatus])
+  @@index([userId])
+}
+
+model TelephonyCall {
+  id              String                 @id @default(uuid()) @db.Uuid
+  providerId      String                 @db.Uuid
+  providerCallId  String?                @db.VarChar(64)
+  agentId         String?                @db.Uuid
+  leadId          String?                @db.Uuid
+  campaignId      String?                @db.Uuid
+  initiatedById   String?                @db.Uuid
+  direction       TelephonyCallDirection @default(OUTBOUND)
+  status          TelephonyCallStatus    @default(INITIATED)
+  isTestCall      Boolean                @default(false)
+  startedAt       DateTime?
+  answeredAt      DateTime?
+  endedAt         DateTime?
+  durationSeconds Int?
+  destinationNumber String?                @db.VarChar(20)
+  disposition      CallDisposition?
+  dispositionNotes String?                @db.VarChar(2000)
+  dispositionById  String?                @db.Uuid
+  dispositionAt    DateTime?
+  failureReason   String?                @db.VarChar(300)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  provider    TelephonyProvider  @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  agent       User?              @relation("TelephonyCallAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  initiatedBy User?              @relation("TelephonyCallInitiator", fields: [initiatedById], references: [id], onDelete: SetNull)
+  lead        Lead?              @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  campaign    Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  dispositionBy User?                  @relation("TelephonyCallDisposition", fields: [dispositionById], references: [id], onDelete: SetNull)
+  events      TelephonyWebhookEvent[]
+  recordings  CallRecording[]
+  reservations LeadReservation[]
+  progressiveAttempts ProgressiveAttempt[]
+  followUps   FollowUp[]
+
+  @@unique([providerId, providerCallId])
+  @@index([providerCallId])
+  @@index([agentId, createdAt])
+  @@index([status, createdAt])
+  @@index([disposition, createdAt])
+  @@index([createdAt])
+}
+
+model TelephonyWebhookEvent {
+  id              String                 @id @default(uuid()) @db.Uuid
+  providerId      String                 @db.Uuid
+  callId          String?                @db.Uuid
+  providerEventId String                 @db.VarChar(255)
+  providerCallId  String?                @db.VarChar(64)
+  eventType       String                 @db.VarChar(64)
+  status          TelephonyWebhookStatus @default(RECEIVED)
+  processingError String?                @db.VarChar(300)
+  receivedAt      DateTime               @default(now())
+  processedAt     DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  provider TelephonyProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  call     TelephonyCall?     @relation(fields: [callId], references: [id], onDelete: SetNull)
+
+  @@unique([providerId, providerEventId])
+  @@index([providerCallId])
+  @@index([status, receivedAt])
+  @@index([receivedAt])
+}
+
+model CallRecording {
+  id                     String              @id @default(uuid()) @db.Uuid
+  callId                 String              @db.Uuid
+  providerRef            String?             @db.VarChar(255)
+  segmentIndex           Int                 @default(0)
+  status                 CallRecordingStatus @default(PENDING)
+  durationSeconds        Int?
+  /// Private object key in the recording bucket. Never sent to the browser.
+  storageProvider        String?             @db.VarChar(32)
+  storageKey             String?             @db.VarChar(512)
+  mimeType               String?             @db.VarChar(64)
+  fileSizeBytes          Int?
+  recordedAt             DateTime?
+  processingStartedAt    DateTime?
+  availableAt            DateTime?
+  lastRetrievalAttemptAt DateTime?
+  retrievalAttempts      Int                 @default(0)
+  failureReason          String?             @db.VarChar(300)
+  retentionExpiresAt     DateTime?
+  deletedAt              DateTime?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  call TelephonyCall @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, providerRef])
+  @@unique([storageKey])
+  @@index([status])
+  @@index([availableAt])
+  @@index([retentionExpiresAt])
+}
+
+model ProgressiveSession {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  campaignId           String                 @db.Uuid
+  agentId              String                 @db.Uuid
+  status               ProgressiveSessionStatus @default(READY)
+  currentCallId        String?                @db.Uuid
+  currentReservationId String?                @db.Uuid
+  lastCallEndedAt      DateTime?
+  joinedAt             DateTime               @default(now())
+  stoppedAt            DateTime?
+  lastActivityAt       DateTime               @default(now())
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  agent    User     @relation("ProgressiveSessionAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  reservations LeadReservation[]
+  attempts   ProgressiveAttempt[]
+
+  @@index([campaignId, status])
+  @@index([agentId])
+  @@index([agentId, status])
+}
+
+model LeadReservation {
+  id              String                @id @default(uuid()) @db.Uuid
+  campaignId      String                @db.Uuid
+  campaignLeadId  String                @db.Uuid
+  leadId          String                @db.Uuid
+  agentId         String                @db.Uuid
+  sessionId       String?               @db.Uuid
+  callId          String?               @db.Uuid
+  status          LeadReservationStatus @default(ACTIVE)
+  reservedAt      DateTime              @default(now())
+  expiresAt       DateTime
+  releasedAt      DateTime?
+  releaseReason   String?               @db.VarChar(120)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  campaign     Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignLead CampaignLead     @relation(fields: [campaignLeadId], references: [id], onDelete: Cascade)
+  agent        User             @relation("LeadReservationAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  lead         Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  session      ProgressiveSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  call         TelephonyCall?   @relation(fields: [callId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, status])
+  @@index([campaignLeadId, status])
+  @@index([agentId, status])
+  @@index([expiresAt])
+}
+
+model ProgressiveAttempt {
+  id             String    @id @default(uuid()) @db.Uuid
+  campaignLeadId String    @db.Uuid
+  leadId         String    @db.Uuid
+  campaignId     String    @db.Uuid
+  agentId        String    @db.Uuid
+  sessionId      String?   @db.Uuid
+  callId         String?   @db.Uuid
+  disposition    CallDisposition?
+  attemptedAt    DateTime  @default(now())
+  nextEligibleAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  campaignLead CampaignLead       @relation(fields: [campaignLeadId], references: [id], onDelete: Cascade)
+  campaign     Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  agent        User               @relation("ProgressiveAttemptAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  session      ProgressiveSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  call         TelephonyCall?     @relation(fields: [callId], references: [id], onDelete: SetNull)
+
+  @@index([campaignLeadId])
+  @@index([campaignId, attemptedAt])
+  @@index([agentId, attemptedAt])
+}
+
+model FollowUp {
+  id             String         @id @default(uuid()) @db.Uuid
+  leadId         String         @db.Uuid
+  agentId        String?        @db.Uuid
+  teamId         String?        @db.Uuid
+  campaignId     String?        @db.Uuid
+  callId         String?        @db.Uuid
+  type           FollowUpType   @default(SALES_FOLLOW_UP)
+  status         FollowUpStatus @default(PENDING)
+  priority       LeadPriority   @default(MEDIUM)
+  scheduledAt    DateTime
+  notes          String?        @db.VarChar(2000)
+  completedAt    DateTime?
+  completedById  String?        @db.Uuid
+  cancelledAt    DateTime?
+  cancelledById  String?        @db.Uuid
+  cancelReason   String?        @db.VarChar(500)
+  createdById    String         @db.Uuid
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  lead        Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  agent       User?            @relation("FollowUpAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  team        Team?            @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  campaign    Campaign?        @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  call        TelephonyCall?   @relation(fields: [callId], references: [id], onDelete: SetNull)
+  createdBy   User             @relation("FollowUpCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  completedBy User?            @relation("FollowUpCompleter", fields: [completedById], references: [id], onDelete: SetNull)
+  cancelledBy User?            @relation("FollowUpCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  history     FollowUpHistory[]
+
+  @@index([agentId, status, scheduledAt])
+  @@index([leadId, scheduledAt])
+  @@index([scheduledAt, status])
+  @@index([campaignId, scheduledAt])
+  @@index([teamId, status])
+  @@index([callId])
+}
+
+model FollowUpHistory {
+  id              String                @id @default(uuid()) @db.Uuid
+  followUpId      String                @db.Uuid
+  actorId         String?               @db.Uuid
+  action          FollowUpHistoryAction
+  fromScheduledAt DateTime?
+  toScheduledAt   DateTime?
+  note            String?               @db.VarChar(1000)
+  createdAt       DateTime              @default(now())
+
+  followUp FollowUp @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+  actor    User?    @relation("FollowUpHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([followUpId, createdAt])
+}
