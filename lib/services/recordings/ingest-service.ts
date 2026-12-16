@@ -259,6 +259,11 @@ export async function processRecording(
 
   try {
     await storage.putObject({ key, bytes, contentType });
+    // Verify the stored object with HEAD before marking it AVAILABLE.
+    const head = await storage.headObject(key);
+    if (!head.exists || (head.size !== null && head.size !== bytes.byteLength)) {
+      throw new Error("Stored object verification failed.");
+    }
   } catch (error) {
     log("warn", "recording_upload_failed", {
       recordingId: recording.id,

@@ -1,3 +1,12 @@
+import {
+  getSelectedStorageProvider,
+  getStorageConfigForProvider,
+  resolveActiveStorageConfig,
+} from "./storage/storage-config";
+import type { RecordingS3Config } from "./storage/types";
+
+export type { RecordingS3Config } from "./storage/types";
+
 /**
  * Recording configuration. Server-side only. Values are never logged.
  *
@@ -22,15 +31,6 @@ export const DEFAULT_ALLOWED_HOSTS = [
   "*.amazonaws.com",
   "*.cloudfront.net",
 ];
-
-export interface RecordingS3Config {
-  bucket: string;
-  region: string;
-  endpoint: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  forcePathStyle: boolean;
-}
 
 export interface RecordingConfigStatus {
   /** Operator flag; recording is requested on new calls only when ready. */
@@ -64,28 +64,11 @@ function readTrimmed(env: NodeJS.ProcessEnv, name: string): string | null {
   return env[name]?.trim() || null;
 }
 
+/** Resolve an AWS S3 config (legacy helper; kept for compatibility). */
 export function getRecordingS3Config(
   env: NodeJS.ProcessEnv = process.env,
 ): RecordingS3Config | null {
-  const bucket = readTrimmed(env, "RECORDING_S3_BUCKET");
-  const region = readTrimmed(env, "RECORDING_S3_REGION");
-  const accessKeyId = readTrimmed(env, "RECORDING_S3_ACCESS_KEY_ID");
-  const secretAccessKey = readTrimmed(env, "RECORDING_S3_SECRET_ACCESS_KEY");
-  if (!bucket || !region || !accessKeyId || !secretAccessKey) return null;
-
-  const endpoint =
-    readTrimmed(env, "RECORDING_S3_ENDPOINT") ??
-    `https://s3.${region}.amazonaws.com`;
-  const forcePathStyleRaw = readTrimmed(env, "RECORDING_S3_FORCE_PATH_STYLE");
-
-  return {
-    bucket,
-    region,
-    endpoint,
-    accessKeyId,
-    secretAccessKey,
-    forcePathStyle: forcePathStyleRaw === "true",
-  };
+  return getStorageConfigForProvider("s3", env);
 }
 
 export function getRecordingAllowedHosts(
@@ -104,14 +87,14 @@ export function getRecordingConfigStatus(
   env: NodeJS.ProcessEnv = process.env,
 ): RecordingConfigStatus {
   const enabled = readTrimmed(env, "EXOTEL_RECORDING_ENABLED") === "true";
-  const storageProvider = readTrimmed(env, "RECORDING_STORAGE_PROVIDER");
-  const storageConfigured =
-    storageProvider === "s3" && getRecordingS3Config(env) !== null;
+  const selectedProvider = getSelectedStorageProvider(env);
+  const rawProvider = readTrimmed(env, "RECORDING_STORAGE_PROVIDER");
+  const storageConfigured = resolveActiveStorageConfig(env) !== null;
 
   return {
     enabled,
     storageConfigured,
-    storageProvider: storageConfigured ? storageProvider : storageProvider || null,
+    storageProvider: selectedProvider ?? rawProvider ?? null,
     retentionDays: readInt(env, "RECORDING_RETENTION_DAYS", DEFAULT_RETENTION_DAYS, 1, 3650),
     signedUrlTtlSeconds: readInt(
       env,
@@ -148,5 +131,7 @@ export function retentionExpiresAt(
   availableAt: Date,
   retentionDays: number,
 ): Date {
-  return new Date(availableAt.getTime() + retentionDays * 24 * 60 * 60 * 1000);
+  return new Date(
+    availableAt.getTime() + retentionDays * 24 * 60 * 60 * 1000,
+  );
 }

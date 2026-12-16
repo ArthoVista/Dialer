@@ -70,8 +70,12 @@ Railway-style service with a background worker process) is sufficient for
 | `EXOTEL_*` | telephony only | Server-side only. Keep all `*_ENABLED=false` and `EXOTEL_ACCOUNT_CALL_VERIFIED=false` until the Exotel go-live checklist passes. Leave core keys empty until an account exists. |
 | `SEED_PASSWORD` / `SEED_RESET_PASSWORDS` / `TEST_DATABASE_URL` | no | Dev/test only. Never set in production. The seed refuses to run with `NODE_ENV=production`. |
 | `EXOTEL_RECORDING_ENABLED` | no | Keep `false` until a real recording and compliance approval exist. |
-| `RECORDING_STORAGE_PROVIDER` | no | `s3` for S3/S3-compatible private storage; empty = `NOT_CONFIGURED`. |
-| `RECORDING_S3_*` | no | Bucket, region, endpoint, key id, secret, path style. Server-side only. |
+| `RECORDING_STORAGE_PROVIDER` | no | `s3`, `r2`, `backblaze` or `wasabi`; empty = `NOT_CONFIGURED`. |
+| `RECORDING_S3_*` | no | AWS S3 bucket, region, endpoint, key id, secret, path style. Server-side only. |
+| `RECORDING_R2_*` | no | R2 account ID, bucket, access key, secret, optional endpoint. Region is `auto`. |
+| `RECORDING_B2_*` | no | B2 region, bucket, key ID, application key, optional endpoint. |
+| `RECORDING_WASABI_*` | no | Wasabi region, bucket, access key, secret, optional endpoint. |
+| `RECORDING_ALLOW_CUSTOM_STORAGE_ENDPOINT` | no | `true` only for a deliberate custom HTTPS public endpoint; default `false`. |
 | `RECORDING_RETENTION_DAYS` | no | Default 90; requires organizational approval. |
 | `RECORDING_SIGNED_URL_TTL_SECONDS` | no | Default 300. Keep short. |
 
@@ -96,6 +100,25 @@ guide. In production:
    app, and stop the worker if cleanup must also stop. Existing `AVAILABLE`
    recordings remain playable to authorized users unless deleted.
 
+
+### Multi-provider storage (Stage 12)
+
+- One of `s3`, `r2`, `backblaze` or `wasabi` is active for new recordings.
+  Configure provider credentials in the environment or on
+  `/settings/telephony`; environment values lock the field.
+- Keep old-provider credentials in place while existing recordings remain on
+  that provider. Playback and retention resolve the provider stored on each
+  recording row. Do not delete old-provider settings immediately after a
+  switch.
+- Provider switching never migrates audio and never rewrites recording
+  metadata. Plan a manual re-export or let retention expire old recordings
+  before removing old credentials.
+- Endpoints are validated as HTTPS public hosts. Do not set
+  `RECORDING_ALLOW_CUSTOM_STORAGE_ENDPOINT=true` unless you deliberately use
+  a private S3-compatible endpoint with TLS.
+- The worker runs ingest and retention, so run it with `WORKER_ENABLED=true`
+  on a persistent host. It reads saved storage settings through the 10-second
+  settings cache.
 
 Startup validation (`lib/env.ts`, invoked on first DB use) fails fast with
 variable **names only** if `DATABASE_URL` or a valid `AUTH_SECRET` is
@@ -222,8 +245,9 @@ Never edit a migration that has been applied anywhere.
   field in the UI. Keep deployment-managed secrets in the environment; use the
   settings page only for operational values.
 - After deploy, sign in as SUPER_ADMIN, open `/settings/telephony`, run the
-  Exotel test, and check that health shows the result you expect. Do not enable
-  calling or recording until the real Exotel and S3 checks pass.
+  Exotel test, and check that health shows the result you expect. Select the
+  storage provider, run the storage test, and check the result. Do not enable
+  calling or recording until the real Exotel and storage checks pass.
 - The worker reads stored settings within its 10-second cache window, so a
   settings save does not need a worker restart.
 - Multi-replica deployments share one database; every replica picks up changes

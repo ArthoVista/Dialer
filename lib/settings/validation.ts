@@ -24,6 +24,40 @@ const HOST = /^(api\.exotel\.com|api\.in\.exotel\.com)$/;
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 const REGION = /^[a-z0-9-]{2,32}$/;
 const ACCOUNT_SID = /^[A-Za-z0-9_-]{4,64}$/;
+const R2_ACCOUNT_ID = /^[a-f0-9]{32}$/i;
+const STORAGE_PROVIDERS = ["s3", "r2", "backblaze", "wasabi"] as const;
+const WASABI_REGIONS = new Set([
+  "us-east-1",
+  "us-east-2",
+  "us-central-1",
+  "us-west-1",
+  "us-west-2",
+  "ca-central-1",
+  "eu-central-1",
+  "eu-central-2",
+  "eu-west-1",
+  "eu-west-2",
+  "eu-south-1",
+  "eu-north-1",
+  "ap-southeast-1",
+  "ap-southeast-2",
+  "ap-northeast-1",
+  "ap-northeast-2",
+]);
+const HTTPS_URL = /^https:\/\/[^\s]+$/i;
+
+function validHttpUrl(value: string): string | "invalid" {
+  if (!HTTPS_URL.test(value)) return "invalid";
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return "invalid";
+    if (url.port && url.port !== "443") return "invalid";
+    if (url.search || url.hash) return "invalid";
+  } catch {
+    return "invalid";
+  }
+  return value.replace(/\/+$/, "");
+}
 
 function fail(message: string): ValidationResult {
   return { ok: false, message };
@@ -69,7 +103,9 @@ function normalizeString(field: SettingField, raw: unknown): string | null | "in
     case "subdomain":
       return HOST.test(value) ? value : "invalid";
     case "storageProvider":
-      return value === "s3" ? "s3" : "invalid";
+      return (STORAGE_PROVIDERS as readonly string[]).includes(value)
+        ? value
+        : "invalid";
     case "callerId":
       return PHONE.test(value) ? value : "invalid";
     case "agentFromNumber":
@@ -77,13 +113,25 @@ function normalizeString(field: SettingField, raw: unknown): string | null | "in
     case "webhookUrl":
       return /^https:\/\/[^\s]+$/i.test(value) ? value.replace(/\/+$/, "") : "invalid";
     case "s3Endpoint":
-      return /^https:\/\/[^\s]+$/i.test(value) ? value.replace(/\/+$/, "") : "invalid";
+    case "r2Endpoint":
+    case "b2Endpoint":
+    case "wasabiEndpoint":
+      return validHttpUrl(value);
     case "accountSid":
       return ACCOUNT_SID.test(value) ? value : "invalid";
     case "s3Bucket":
+    case "r2Bucket":
+    case "b2Bucket":
+    case "wasabiBucket":
       return BUCKET.test(value) ? value : "invalid";
     case "s3Region":
       return REGION.test(value) ? value : "invalid";
+    case "b2Region":
+      return REGION.test(value) ? value : "invalid";
+    case "wasabiRegion":
+      return WASABI_REGIONS.has(value) ? value : "invalid";
+    case "r2AccountId":
+      return R2_ACCOUNT_ID.test(value) ? value : "invalid";
     default:
       return value;
   }

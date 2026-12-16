@@ -6,10 +6,7 @@ import { can } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { errorName, log } from "@/lib/observability/logger";
-import {
-  getRecordingConfigStatus,
-  getRecordingS3Config,
-} from "@/lib/recordings/config";
+import { getRecordingConfigStatus } from "@/lib/recordings/config";
 import {
   getEffectiveEnv,
   getStoredSettingValues,
@@ -36,7 +33,11 @@ import {
   getExotelConfigStatus,
 } from "@/lib/telephony/exotel/config";
 import { exotelHealthCheck } from "@/lib/telephony/exotel/client";
-import { createS3Storage } from "@/lib/recordings/s3-storage";
+import { getRecordingStorage } from "@/lib/recordings/storage/storage-factory";
+import {
+  STORAGE_PROVIDER_LABELS,
+  isValidStorageProvider,
+} from "@/lib/recordings/storage/types";
 import { getOrCreateExotelProvider } from "@/lib/services/telephony/telephony-service";
 
 /**
@@ -108,11 +109,15 @@ export interface TelephonySettingsView {
     enabled: boolean;
     ready: boolean;
     storageProvider: string | null;
+    storageProviderLabel: string | null;
     storageConfigured: boolean;
     retentionDays: number;
     signedUrlTtlSeconds: number;
     maxFileBytes: number;
     storageVerifiedAt: string | null;
+    storageLastTestAt: string | null;
+    storageLastTestOk: boolean | null;
+    storageLastTestMessage: string | null;
     encryptionConfigured: boolean;
     enableBlockers: ActivationBlockerView[];
   };
@@ -137,8 +142,12 @@ export interface IntegrationHealthView {
     enabled: boolean;
     ready: boolean;
     storageProvider: string | null;
+    storageProviderLabel: string | null;
     storageConfigured: boolean;
     storageVerifiedAt: string | null;
+    storageLastTestAt: string | null;
+    storageLastTestOk: boolean | null;
+    storageLastTestMessage: string | null;
     lastSuccessfulIngestionAt: string | null;
     lastFailedIngestionAt: string | null;
   };
@@ -156,6 +165,19 @@ const ACTIVATION_KEYS = new Set([
 
 function boolValue(value: string | null): boolean {
   return value === "true";
+}
+
+function providerLabel(provider: string | null): string | null {
+  if (!provider) return null;
+  return isValidStorageProvider(provider)
+    ? STORAGE_PROVIDER_LABELS[provider]
+    : provider;
+}
+
+function optionalBoolValue(value: string | null): boolean | null {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return null;
 }
 
 function intValue(value: string | null): number | null {
@@ -406,6 +428,19 @@ async function buildHealth(
     stored,
     env,
   );
+  const storageLastTestAt = effectiveString(
+    SETTING_FIELDS_BY_KEY.get("storageLastTestAt")!,
+    stored,
+    env,
+  );
+  const storageLastTestOk = optionalBoolValue(
+    effectiveString(SETTING_FIELDS_BY_KEY.get("storageLastTestOk")!, stored, env),
+  );
+  const storageLastTestMessage = effectiveString(
+    SETTING_FIELDS_BY_KEY.get("storageLastTestMessage")!,
+    stored,
+    env,
+  );
 
   return {
     exotel: {
@@ -425,8 +460,12 @@ async function buildHealth(
       enabled: recordingConfig.enabled,
       ready: recordingConfig.ready,
       storageProvider: recordingConfig.storageProvider,
+      storageProviderLabel: providerLabel(recordingConfig.storageProvider),
       storageConfigured: recordingConfig.storageConfigured,
       storageVerifiedAt,
+      storageLastTestAt,
+      storageLastTestOk,
+      storageLastTestMessage,
       lastSuccessfulIngestionAt:
         lastSuccess?.availableAt?.toISOString() ?? null,
       lastFailedIngestionAt: lastFailure?.updatedAt.toISOString() ?? null,
@@ -547,11 +586,21 @@ export async function getTelephonySettingsView(
       enabled: recordingConfig.enabled,
       ready: recordingConfig.ready,
       storageProvider: recordingConfig.storageProvider,
+      storageProviderLabel: providerLabel(recordingConfig.storageProvider),
       storageConfigured: recordingConfig.storageConfigured,
       retentionDays: recordingConfig.retentionDays,
       signedUrlTtlSeconds: recordingConfig.signedUrlTtlSeconds,
       maxFileBytes: recordingConfig.maxFileBytes,
       storageVerifiedAt: candidateValue("storageVerifiedAt", stored, env),
+      storageLastTestAt: candidateValue("storageLastTestAt", stored, env),
+      storageLastTestOk: optionalBoolValue(
+        candidateValue("storageLastTestOk", stored, env),
+      ),
+      storageLastTestMessage: candidateValue(
+        "storageLastTestMessage",
+        stored,
+        env,
+      ),
       encryptionConfigured: isSettingsEncryptionConfigured(),
       enableBlockers: recordingBlockers,
     },
@@ -650,10 +699,14 @@ export async function updateTelephonySettings(
   );
 
   // Storage verification and the real-recording attestation belong to the
-  // exact bucket and keys that were tested. Any storage change voids both.
+  // exact provider, bucket and keys that were tested. Any storage change
+  // (including the provider) voids the verification and the test result.
   if (touchesStorage) {
     changes.storageVerifiedAt = null;
     changes.realTestVerified = "false";
+    changes.storageLastTestAt = null;
+    changes.storageLastTestOk = null;
+    changes.storageLastTestMessage = null;
   }
 
   const records = Object.entries(changes).map(([key, value]) => {
@@ -913,6 +966,13 @@ export interface ConnectionTestResult {
   ok: boolean;
   message: string;
   checkedAt: string;
+  provider?: string;
+  bucketAccessible?: boolean;
+  upload?: boolean;
+  head?: boolean;
+  delete?: boolean;
+  signedUrl?: boolean;
+  failureReason?: string | null;
 }
 
 export async function testExotelConnection(
@@ -961,7 +1021,40 @@ export async function testExotelConnection(
   };
 }
 
-const STORAGE_PROBE_PREFIX = "_healthcheck/telephony-";
+async function persistStorageTestState(input: {
+  checkedAt: Date;
+  ok: boolean;
+  message: string;
+}): Promise<void> {
+  const updates: Array<{ key: string; value: string }> = [
+    { key: "storageLastTestAt", value: input.checkedAt.toISOString() },
+    { key: "storageLastTestOk", value: input.ok ? "true" : "false" },
+    { key: "storageLastTestMessage", value: input.message.slice(0, 300) },
+  ];
+  if (input.ok) {
+    updates.push({
+      key: "storageVerifiedAt",
+      value: input.checkedAt.toISOString(),
+    });
+  }
+
+  const field = getSettingField("storageVerifiedAt")!;
+  await db.$transaction(
+    updates.map((item) =>
+      db.telephonySetting.upsert({
+        where: { group_key: { group: field.group, key: item.key } },
+        update: { value: item.value, isSecret: false },
+        create: {
+          group: field.group,
+          key: item.key,
+          value: item.value,
+          isSecret: false,
+        },
+      }),
+    ),
+  );
+  invalidateSettingsCache();
+}
 
 export async function testStorageConnection(
   actor: Actor,
@@ -971,83 +1064,95 @@ export async function testStorageConnection(
   const env = await getEffectiveEnv();
   const status = getRecordingConfigStatus(env);
   const checkedAt = new Date();
+  const selectedProvider = status.storageProvider;
 
-  if (status.storageProvider !== "s3" || !status.storageConfigured) {
-    return {
-      ok: false,
-      message:
-        "Recording storage is not fully configured. Save the provider, bucket, region and keys first.",
-      checkedAt: checkedAt.toISOString(),
-    };
-  }
-
-  const storage = getConfiguredStorage(env);
-  if (!storage) {
-    return {
-      ok: false,
-      message: "Recording storage configuration could not be loaded.",
-      checkedAt: checkedAt.toISOString(),
-    };
-  }
-
-  const key = `${STORAGE_PROBE_PREFIX}${Date.now().toString(36)}.txt`;
-  const bytes = new TextEncoder().encode("arthovista storage check");
-  let ok = false;
-  let message = "The storage connection test failed.";
-
-  try {
-    await storage.putObject({
-      key,
-      bytes,
-      contentType: "text/plain",
+  const storage = status.storageConfigured ? getRecordingStorage(env) : null;
+  if (!status.storageConfigured || !storage) {
+    const message =
+      "Recording storage is not fully configured. Save the provider, bucket, region, endpoint and keys first.";
+    await persistStorageTestState({ checkedAt, ok: false, message });
+    await recordAudit({
+      actorId: actor.id,
+      action: "TELEPHONY_CONNECTION_TESTED",
+      entityType: "recording_storage",
+      entityId: null,
+      metadata: {
+        provider: selectedProvider ?? "none",
+        ok: false,
+        reason: "NOT_CONFIGURED",
+      },
+      ipAddress: ipAddress ?? null,
     });
-    const head = await storage.headObject(key);
-    ok = head.exists;
-    message = ok
-      ? "Private storage accepted a write, read and delete probe."
-      : "The storage probe object was not readable.";
+    return {
+      ok: false,
+      message,
+      checkedAt: checkedAt.toISOString(),
+      provider: selectedProvider ?? undefined,
+      bucketAccessible: false,
+      upload: false,
+      head: false,
+      delete: false,
+      signedUrl: false,
+      failureReason: "NOT_CONFIGURED",
+    };
+  }
+
+  let probe;
+  try {
+    probe = await storage.testConnection();
   } catch (error) {
     log("warn", "recording_storage_test_failed", {
       errorName: errorName(error),
     });
-  } finally {
-    try {
-      await storage.deleteObject(key);
-    } catch {
-      // The probe object is harmless; never report credentials or keys.
-    }
+    probe = {
+      provider: storage.provider,
+      connection: false,
+      bucketAccessible: false,
+      upload: false,
+      head: false,
+      signedUrl: false,
+      delete: false,
+      failureReason: "The storage connection test failed.",
+    };
   }
 
-  if (ok) {
-    const field = getSettingField("storageVerifiedAt")!;
-    await db.telephonySetting.upsert({
-      where: { group_key: { group: field.group, key: field.key } },
-      update: { value: checkedAt.toISOString(), isSecret: false },
-      create: {
-        group: field.group,
-        key: field.key,
-        value: checkedAt.toISOString(),
-        isSecret: false,
-      },
-    });
-    invalidateSettingsCache();
-  }
+  const ok = probe.connection;
+  const label = STORAGE_PROVIDER_LABELS[probe.provider];
+  const message = ok
+    ? `${label} accepted a write, HEAD, signed URL and delete probe.`
+    : (probe.failureReason ?? "The storage connection test failed.");
+
+  await persistStorageTestState({ checkedAt, ok, message });
 
   await recordAudit({
     actorId: actor.id,
     action: "TELEPHONY_CONNECTION_TESTED",
     entityType: "recording_storage",
     entityId: null,
-    metadata: { provider: "s3", ok },
+    metadata: {
+      provider: probe.provider,
+      ok,
+      bucketAccessible: probe.bucketAccessible,
+      upload: probe.upload,
+      head: probe.head,
+      signedUrl: probe.signedUrl,
+      delete: probe.delete,
+    },
     ipAddress: ipAddress ?? null,
   });
 
-  return { ok, message, checkedAt: checkedAt.toISOString() };
-}
-
-function getConfiguredStorage(env: NodeJS.ProcessEnv) {
-  const config = getRecordingS3Config(env);
-  return config ? createS3Storage(config) : null;
+  return {
+    ok,
+    message,
+    checkedAt: checkedAt.toISOString(),
+    provider: probe.provider,
+    bucketAccessible: probe.bucketAccessible,
+    upload: probe.upload,
+    head: probe.head,
+    delete: probe.delete,
+    signedUrl: probe.signedUrl,
+    failureReason: probe.failureReason,
+  };
 }
 
 /* Re-exported for the UI copy. */

@@ -33,6 +33,45 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "HEALTH", label: "Integration health" },
 ];
 
+const PROVIDER_LABELS: Record<string, string> = {
+  s3: "AWS S3",
+  r2: "Cloudflare R2",
+  backblaze: "Backblaze B2",
+  wasabi: "Wasabi",
+};
+
+const PROVIDER_FIELD_KEYS: Record<string, string[]> = {
+  s3: [
+    "s3Region",
+    "s3Bucket",
+    "s3AccessKeyId",
+    "s3SecretAccessKey",
+    "s3Endpoint",
+    "s3ForcePathStyle",
+  ],
+  r2: [
+    "r2AccountId",
+    "r2Bucket",
+    "r2AccessKeyId",
+    "r2SecretAccessKey",
+    "r2Endpoint",
+  ],
+  backblaze: [
+    "b2Region",
+    "b2Bucket",
+    "b2KeyId",
+    "b2ApplicationKey",
+    "b2Endpoint",
+  ],
+  wasabi: [
+    "wasabiRegion",
+    "wasabiBucket",
+    "wasabiAccessKeyId",
+    "wasabiSecretAccessKey",
+    "wasabiEndpoint",
+  ],
+};
+
 const RECORDING_PHRASE = "ENABLE RECORDING";
 const CALLING_PHRASES = {
   MANUAL: "ENABLE MANUAL CALLING",
@@ -162,7 +201,7 @@ function FieldRow({
           >
             {(field.options ?? []).map((option) => (
               <option key={option || "empty"} value={option}>
-                {option || "Not configured"}
+                {option ? (PROVIDER_LABELS[option] ?? option) : "Not configured"}
               </option>
             ))}
           </select>
@@ -376,6 +415,17 @@ export function TelephonySettingsClient({
 
   const fieldsByGroup = (group: "EXOTEL" | "CALLING" | "RECORDING" | "STORAGE") =>
     view.fields.filter((field) => field.group === group);
+
+  const storageFields = fieldsByGroup("STORAGE");
+  const providerField = storageFields.find(
+    (field) => field.key === "storageProvider",
+  );
+  const activeProviderDraft =
+    typeof draft.storageProvider === "string" ? draft.storageProvider : "";
+  const providerFieldKeys = PROVIDER_FIELD_KEYS[activeProviderDraft] ?? [];
+  const providerFields = storageFields.filter((field) =>
+    providerFieldKeys.includes(field.key),
+  );
 
   return (
     <div className="space-y-5">
@@ -603,6 +653,12 @@ export function TelephonySettingsClient({
                   </Badge>
                 </p>
                 <p>
+                  Active provider:{" "}
+                  <strong>
+                    {view.recording.storageProviderLabel ?? "Not selected"}
+                  </strong>
+                </p>
+                <p>
                   Storage:{" "}
                   <Badge
                     variant={view.recording.storageConfigured ? "success" : "warning"}
@@ -615,12 +671,22 @@ export function TelephonySettingsClient({
                   <strong>{formatDate(view.recording.storageVerifiedAt)}</strong>
                 </p>
                 <p>
+                  Last storage test:{" "}
+                  <strong>{formatDate(view.recording.storageLastTestAt)}</strong> —{" "}
+                  <strong>{yesNoUnknown(view.recording.storageLastTestOk)}</strong>
+                </p>
+                <p>
                   Encryption key:{" "}
                   <strong>
                     {view.recording.encryptionConfigured ? "Configured" : "Missing"}
                   </strong>
                 </p>
               </div>
+              {view.recording.storageLastTestMessage ? (
+                <p className="text-xs text-muted-foreground">
+                  Last test reason: {view.recording.storageLastTestMessage}
+                </p>
+              ) : null}
               <BlockerList blockers={view.recording.enableBlockers} />
               <div className="flex flex-wrap gap-2 pt-2">
                 <Button
@@ -670,19 +736,43 @@ export function TelephonySettingsClient({
 
           <Panel
             title="Private storage"
-            description="The bucket must be private. Changing any storage field voids the saved verification and real-recording attestation."
+            description="The bucket must be private. Changing the provider or any storage field voids the saved verification and real-recording attestation. Existing recordings stay on the provider they were stored with."
           >
-            {fieldsByGroup("STORAGE").map((field) => (
+            {providerField ? (
               <FieldRow
-                key={field.key}
-                field={field}
-                draft={draft[field.key] ?? ""}
+                field={providerField}
+                draft={draft[providerField.key] ?? ""}
                 disabled={saving}
                 onChange={(value) =>
-                  setDraft((current) => ({ ...current, [field.key]: value }))
+                  setDraft((current) => ({
+                    ...current,
+                    [providerField.key]: value,
+                  }))
                 }
               />
-            ))}
+            ) : null}
+            {activeProviderDraft ? (
+              providerFields.map((field) => (
+                <FieldRow
+                  key={field.key}
+                  field={field}
+                  draft={draft[field.key] ?? ""}
+                  disabled={saving}
+                  onChange={(value) =>
+                    setDraft((current) => ({ ...current, [field.key]: value }))
+                  }
+                />
+              ))
+            ) : (
+              <p className="px-5 py-4 text-sm text-muted-foreground">
+                Select a storage provider to show its configuration fields.
+              </p>
+            )}
+            {activeProviderDraft === "r2" ? (
+              <p className="border-t border-border/60 px-5 py-3 text-xs text-muted-foreground">
+                Region is fixed to <code>auto</code> for Cloudflare R2.
+              </p>
+            ) : null}
           </Panel>
         </>
       ) : null}
@@ -724,6 +814,9 @@ export function TelephonySettingsClient({
 
           <Panel title="Recording storage and ingestion">
             <div className="divide-y">
+              <HealthRow label="Active provider">
+                {view.health.recording.storageProviderLabel ?? "Not selected"}
+              </HealthRow>
               <HealthRow label="Storage readiness">
                 {view.health.recording.storageConfigured
                   ? "Configured"
@@ -731,6 +824,13 @@ export function TelephonySettingsClient({
               </HealthRow>
               <HealthRow label="Storage verified">
                 {formatDate(view.health.recording.storageVerifiedAt)}
+              </HealthRow>
+              <HealthRow label="Last storage test">
+                {formatDate(view.health.recording.storageLastTestAt)} —{" "}
+                {yesNoUnknown(view.health.recording.storageLastTestOk)}
+                {view.health.recording.storageLastTestMessage
+                  ? ` — ${view.health.recording.storageLastTestMessage}`
+                  : ""}
               </HealthRow>
               <HealthRow label="Last successful ingestion">
                 {formatDate(view.health.recording.lastSuccessfulIngestionAt)}

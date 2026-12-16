@@ -3,8 +3,11 @@ import {
   getRecordingConfigStatus,
   type RecordingConfigStatus,
 } from "./config";
-import { getRecordingStorage } from "./s3-storage";
-import type { PrivateRecordingStorage } from "./storage";
+import { getStorageForProvider } from "./storage/storage-factory";
+import {
+  isValidStorageProvider,
+  type RecordingStorageDriver,
+} from "./storage/types";
 
 /**
  * Runtime recording configuration.
@@ -21,6 +24,22 @@ export async function isRecordingEnabledAtRuntime(): Promise<boolean> {
   return (await getRuntimeRecordingConfig()).ready;
 }
 
-export async function getRuntimeRecordingStorage(): Promise<PrivateRecordingStorage | null> {
-  return getRecordingStorage(await getEffectiveEnv());
+/** Storage driver for the currently selected provider (new recordings). */
+export async function getRuntimeRecordingStorage(): Promise<RecordingStorageDriver | null> {
+  const env = await getEffectiveEnv();
+  const { getRecordingStorage } = await import("./storage/storage-factory");
+  return getRecordingStorage(env);
+}
+
+/**
+ * Storage driver for the provider recorded on a CallRecording row.
+ * Returns null when that provider is unsupported or not configured. Never
+ * falls back to the currently selected provider.
+ */
+export async function getRuntimeStorageForProvider(
+  provider: string | null | undefined,
+): Promise<RecordingStorageDriver | null> {
+  if (!isValidStorageProvider(provider)) return null;
+  const env = await getEffectiveEnv();
+  return getStorageForProvider(provider, env);
 }

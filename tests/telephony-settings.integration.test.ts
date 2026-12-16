@@ -65,6 +65,27 @@ function jsonResponse(status: number, body: unknown = {}): Response {
   });
 }
 
+/** Method-aware mock for the storage probe (write, HEAD, signed GET, delete). */
+function okStorageFetch() {
+  const state = { deleted: false };
+  return vi.fn(async (_url: unknown, init?: RequestInit) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (method === "DELETE") {
+      state.deleted = true;
+      return new Response(null, { status: 204 });
+    }
+    if (method === "HEAD") {
+      return state.deleted
+        ? new Response(null, { status: 404 })
+        : new Response(null, { status: 200, headers: { "content-length": "2" } });
+    }
+    return new Response("ok", {
+      status: 200,
+      headers: { "content-length": "2" },
+    });
+  });
+}
+
 async function makeUser(name: string, role: Role): Promise<Actor> {
   const user = await db.user.create({
     data: {
@@ -352,15 +373,7 @@ describe("connection tests with mocks", () => {
   maybe("marks storage verified only after a successful probe", async () => {
     await save({ ...STORAGE });
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response("ok", {
-          status: 200,
-          headers: { "content-length": "2" },
-        }),
-      ),
-    );
+    vi.stubGlobal("fetch", okStorageFetch());
     const ok = await testStorageConnection(superAdmin);
     expect(ok.ok).toBe(true);
 
@@ -406,12 +419,7 @@ describe("activation safety", () => {
 
   maybe("blocks recording without compliance approval", async () => {
     await save({ ...CREDENTIALS, ...STORAGE });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response("ok", { status: 200, headers: { "content-length": "2" } }),
-      ),
-    );
+    vi.stubGlobal("fetch", okStorageFetch());
     expect((await testStorageConnection(superAdmin)).ok).toBe(true);
 
     await save({
@@ -448,12 +456,7 @@ describe("activation safety", () => {
       exotelRecordingConfirmed: true,
       complianceApproved: true,
     });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response("ok", { status: 200, headers: { "content-length": "2" } }),
-      ),
-    );
+    vi.stubGlobal("fetch", okStorageFetch());
     expect((await testStorageConnection(superAdmin)).ok).toBe(true);
     await save({ realTestVerified: true });
 

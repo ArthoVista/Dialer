@@ -6,8 +6,13 @@ import { errorName, log } from "@/lib/observability/logger";
 import {
   getRuntimeRecordingConfig,
   getRuntimeRecordingStorage,
+  getRuntimeStorageForProvider,
 } from "@/lib/recordings/runtime";
 import type { PrivateRecordingStorage } from "@/lib/recordings/storage";
+import {
+  STORAGE_PROVIDER_LABELS,
+  isValidStorageProvider,
+} from "@/lib/recordings/storage/types";
 import { isUuid } from "@/lib/services/leads/access";
 import { callAccessWhere } from "@/lib/services/telephony/manual-call-service";
 
@@ -148,10 +153,29 @@ export async function getRecordingAccess(
     throw new AppError("INVALID", "This recording has no stored audio.");
   }
 
-  const storage =
-    deps.storage === undefined
-      ? await getRuntimeRecordingStorage()
-      : deps.storage;
+  // Playback uses the provider stored on the recording, not blindly the
+  // currently selected provider. Old-provider credentials must stay valid
+  // while old recordings remain stored there.
+  let storage: PrivateRecordingStorage | null;
+  if (deps.storage !== undefined) {
+    storage = deps.storage;
+  } else if (recording.storageProvider) {
+    if (!isValidStorageProvider(recording.storageProvider)) {
+      throw new AppError(
+        "INVALID",
+        "This recording's storage provider is not supported.",
+      );
+    }
+    storage = await getRuntimeStorageForProvider(recording.storageProvider);
+    if (!storage) {
+      throw new AppError(
+        "INVALID",
+        `Recording storage for ${STORAGE_PROVIDER_LABELS[recording.storageProvider]} is not configured on this server. Old-provider storage settings are needed to access this recording.`,
+      );
+    }
+  } else {
+    storage = await getRuntimeRecordingStorage();
+  }
   if (!storage) {
     throw new AppError(
       "INVALID",

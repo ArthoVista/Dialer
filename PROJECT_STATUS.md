@@ -446,3 +446,12 @@ Stopped after Stage 9 per instruction. No Stage 10 started.
 - Tests: 14 unit + 19 integration added (authorization, encryption, masking, env locking, activation blockers, mocked Exotel and storage tests, audit without secrets).
 - Not done: real Exotel connection test, real S3 probe, real recorded-call activation, worker heartbeat.
 
+## Stage 12 — Multi-provider recording storage adapter (added)
+
+- `lib/recordings/storage/` adds a provider abstraction: types, config resolution with HTTPS/public-host endpoint validation, shared S3-compatible SigV4 driver with structured connection probe, AWS S3 / Cloudflare R2 / Backblaze B2 / Wasabi adapters, and a factory. `lib/recordings/s3-storage.ts` remains a backward-compatible re-export.
+- `RECORDING_STORAGE_PROVIDER` accepts `s3`, `r2`, `backblaze` and `wasabi`. Existing `s3` configuration, keys and `CallRecording.storageProvider` values remain valid; no database migration was needed.
+- New recordings use the active provider. Playback, download and retention resolve the provider stored on each recording row; old-provider configuration is required while old recordings exist; missing old-provider configuration gives a clear error and never looks in the new provider. No automatic migration or metadata rewrite.
+- `/settings/telephony` Recording tab adds a provider selector, provider-specific fields, active provider display, last test result and safe failure reason. Secrets stay encrypted, masked as "Saved — hidden", and never returned. Changing provider or any storage field voids storage verification, last test result and the real-recording attestation.
+- Ingest now verifies the uploaded object with HEAD before marking a recording AVAILABLE; retry behavior and lifecycle are otherwise unchanged.
+- Verification (local only): typecheck, lint, Prisma validate/migrate status, full test suite and production build. New tests use mocked HTTP responses only; no real cloud provider was contacted and no real storage probe was run.
+

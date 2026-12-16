@@ -55,13 +55,37 @@ and the workspace concurrent-call cap.
 
 Enabling needs a typed confirmation phrase in the dialog.
 
+## Recording storage providers
+
+SUPER_ADMIN selects the active provider on the Recording tab and fills only
+that provider's fields. Options: AWS S3, Cloudflare R2, Backblaze B2 and
+Wasabi. Each provider stores credentials encrypted; saved secrets show
+"Saved — hidden" and require a new value to change. Environment-managed
+fields stay read-only.
+
+- **AWS S3:** region, bucket, Access Key ID, Secret Access Key, optional
+  endpoint, force path style.
+- **Cloudflare R2:** account ID, bucket, Access Key ID, Secret Access Key,
+  endpoint (defaults to the account endpoint), region fixed to `auto`.
+- **Backblaze B2:** region, bucket, Application Key ID, Application Key,
+  optional S3-compatible endpoint.
+- **Wasabi:** documented region, bucket, Access Key ID, Secret Access Key,
+  optional endpoint. Region and endpoint combination is validated.
+
+The Recording tab shows the active provider, storage configuration status,
+last successful test and the last test result reason. Changing the provider
+or any storage field clears the saved verification and real-recording
+attestation. Existing recordings keep their stored provider: old-provider
+credentials must stay configured while those recordings remain.
+Free-text secret inputs are never populated with saved values.
+
 ## Recording activation
 
 Recording stays disabled until all of these are true:
 
 1. Exotel account credentials are complete.
 2. An administrator confirmed Exotel records calls on this account.
-3. Private S3-compatible storage is fully configured.
+3. Private S3-compatible storage (S3, R2, B2 or Wasabi) is fully configured.
 4. A storage probe (write, read, delete) succeeded.
 5. Organizational compliance approval is recorded.
 6. One real recorded call was verified end to end.
@@ -74,8 +98,12 @@ configuration value, not an approved legal policy. Legal hold is not implemented
 
 - **Exotel:** authenticated read of the calls list. It never places a call.
   A saved credential does not prove a connection.
-- **Storage:** writes one small `_healthcheck/` object, reads it, then deletes
-  it. It uses the saved configuration only.
+- **Storage:** writes one small `_healthcheck/telephony-<provider>-...`
+  object, verifies it with HEAD, generates a 60-second signed URL and
+  verifies it server-side, deletes it and confirms deletion with HEAD. It
+  uses the saved configuration only. The result reports provider, connection,
+  bucket accessibility, upload, HEAD, delete, signed URL and a safe failure
+  reason. Changing storage settings voids the previous result.
 - Tests are rate limited to 10 per minute per user and IP.
 
 ## API

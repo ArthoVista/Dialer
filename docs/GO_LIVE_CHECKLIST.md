@@ -227,3 +227,16 @@ places no calls.
 - [ ] Recording cannot be enabled without compliance approval and a verified real recording
 - [ ] Audit rows exist for settings updates, tests and activation changes, with no secret values
 - [ ] Rollback plan: previous build + migration is additive, so no down-migration is needed
+
+## Multi-provider recording storage (Stage 12)
+
+- [ ] Choose the provider (AWS S3, Cloudflare R2, Backblaze B2 or Wasabi) and create a private bucket with least-privilege credentials
+- [ ] Save provider fields on `/settings/telephony`; saved secrets show "Saved — hidden" and never appear in API responses, DOM or logs
+- [ ] Environment-managed storage fields are read-only and show the variable name
+- [ ] ADMIN can view the page but cannot change provider or credentials; MANAGER and AGENT still get 404/403
+- [ ] Provider connection test passes against the real bucket (mocked tests do not count); failure reason shows without credentials or URLs
+- [ ] No legacy S3 recording loses access after a provider switch; old-provider credentials remain configured while old recordings exist
+- [ ] Changing provider or storage fields clears storage verification and the real-recording attestation
+- [ ] Worker runs with `WORKER_ENABLED=true` on a persistent host for ingest and retention
+- [ ] Backup/retention plan covers the chosen provider bucket (lifecycle, versioning, restore test)
+- [ ] No provider credentials committed to the repository or `.env.example`

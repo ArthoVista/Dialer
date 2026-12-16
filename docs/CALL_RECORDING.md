@@ -47,17 +47,79 @@ production-ready until the verification steps at the end succeed.
 
 Use a private bucket. The app requests `PUT`, `HEAD`, `DELETE` and a
 query-signed `GET` (AWS Signature Version 4) against an S3-compatible
-endpoint.
+endpoint. Stage 12 supports four providers behind one interface:
+
+| Provider | `RECORDING_STORAGE_PROVIDER` | Default endpoint | Region |
+| --- | --- | --- | --- |
+| AWS S3 | `s3` | `https://s3.<region>.amazonaws.com` | chosen bucket region |
+| Cloudflare R2 | `r2` | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` | `auto` |
+| Backblaze B2 | `backblaze` | `https://s3.<region>.backblazeb2.com` | chosen B2 region |
+| Wasabi | `wasabi` | `https://s3.<region>.wasabisys.com` | documented Wasabi region |
+
+All four use the shared SigV4 client in
+`lib/recordings/storage/providers/s3-compatible.ts`; provider adapters only
+supply endpoint, region, bucket, credentials and addressing style. Endpoints
+must be HTTPS, use the default port, contain no credentials and not point to
+localhost or a private IP. A custom endpoint must match the provider domain,
+unless `RECORDING_ALLOW_CUSTOM_STORAGE_ENDPOINT=true` is set deliberately
+(still HTTPS and public-host only).
 
 - Bucket policy: no public read. Only the server credentials may read/write.
 - No CORS rule is needed; the browser never calls the bucket directly.
 - Recordings are never stored in PostgreSQL and never streamed through the
   app process in this implementation; the signed URL is short-lived
   (default 300 s) and is not persisted.
+- Uploads are verified with HEAD before a row becomes `AVAILABLE`.
 
-If `RECORDING_STORAGE_PROVIDER` or the S3 values are missing, the app reports
-`NOT_CONFIGURED` and does not claim to store audio. Callback rows are kept as
-`NOT_AVAILABLE` with a safe reason.
+If `RECORDING_STORAGE_PROVIDER` or the provider values are missing, the app
+reports `NOT_CONFIGURED` and does not claim to store audio. Callback rows are
+kept as `NOT_AVAILABLE` with a safe reason. There is no silent fallback from
+the configured provider to a different one.
+
+## Provider setup, permissions and connection test
+
+Setup steps per provider:
+
+1. **AWS S3:** create a private bucket in the chosen region, keep Block Public
+   Access on, encrypt with SSE-S3. Use an IAM user or role limited to the
+   recording bucket/prefix with `s3:PutObject`, `s3:GetObject`,
+   `s3:DeleteObject` and `s3:ListBucket` (prefix condition). Enter region,
+   bucket, Access Key ID and Secret Access Key.
+2. **Cloudflare R2:** create a private bucket and an R2 API token with Object
+   Read & Write for that bucket only. Copy the Account ID (32 hex
+   characters), bucket, Access Key ID and Secret Access Key. Region is `auto`.
+   Do not enable the public `r2.dev` URL.
+3. **Backblaze B2:** create a private bucket; create an Application Key
+   limited to that bucket (read/write). Use the B2 S3-compatible API details:
+   region (for example `us-west-004`), bucket, Application Key ID and
+   Application Key. Keep the bucket private.
+4. **Wasabi:** create a private bucket in a documented Wasabi region (for
+   example `ap-southeast-1` or `us-east-1`) and an access key limited to the
+   bucket. Enter region, bucket, Access Key ID and Secret Access Key.
+
+Connection test on `/settings/telephony` (SUPER_ADMIN, rate limited to
+10/minute): write a unique `_healthcheck/telephony-<provider>-...txt` object,
+verify it with HEAD, create a 60-second signed URL and fetch it server-side,
+delete it, then confirm with HEAD that it is gone. Temporary objects are
+cleaned up even when an intermediate step fails. The result reports
+connection, bucket, upload, HEAD, signed URL, delete and a safe failure reason
+without credentials or URLs. A success records `storageVerifiedAt`; every
+attempt records `storageLastTestAt/Ok/Message`. Changing the provider or any
+storage field clears `storageVerifiedAt`, the last test result and
+`realTestVerified`.
+
+## Switching providers safely
+
+Changing `RECORDING_STORAGE_PROVIDER` affects **new recordings only**.
+Existing rows keep their `storageProvider` and `storageKey`; no metadata is
+rewritten and no audio is migrated automatically. Playback, download and
+retention resolve the storage configuration for the row's own provider, so
+the old provider's credentials must remain configured while old recordings
+are still stored there. If the old provider configuration is missing,
+playback fails with a clear error and retention leaves the row `AVAILABLE`
+with a failure reason; it never deletes against the new provider. To retire
+an old provider, wait until its recordings expire or delete them explicitly
+first. Provider switching does not bypass any recording activation gate.
 
 ## Permissions
 
@@ -123,6 +185,20 @@ storage cleanup as well, stop the worker.
 - No delete UI; deletion is retention-driven. `recordings.delete` exists for
   future admin tooling.
 - Browser audio playback was not automated in tests.
+
+## Stage 12 — multi-provider storage adapter
+
+`lib/recordings/storage/` holds the provider abstraction (`types.ts`), config
+resolution and endpoint validation (`storage-config.ts`), the shared
+S3-compatible driver with the connection probe
+(`providers/s3-compatible.ts`), the four adapters (`providers/s3.ts`,
+`r2.ts`, `backblaze-b2.ts`, `wasabi.ts`) and the factory
+(`storage-factory.ts`). `lib/recordings/s3-storage.ts` remains as a
+backward-compatible re-export. New recordings use the active provider;
+playback and retention use the recording's stored provider. No database
+migration is needed (`CallRecording.storageProvider` already exists). All
+automated provider tests use mocked HTTP responses; no real cloud provider
+connectivity has been verified.
 
 ## Stage 11 — settings page integration
 
